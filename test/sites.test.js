@@ -6,6 +6,7 @@ import { shouldTranslate } from '../src/text.js';
 test('X and Twitter hosts get the posts-only rule', () => {
   for (const host of ['x.com', 'twitter.com', 'mobile.x.com', 'mobile.twitter.com']) {
     assert.ok(ruleFor(host)?.include.includes('tweetText'), host);
+    assert.ok(ruleFor(host)?.include.includes('data-article-part="body"'), host);
   }
   for (const host of ['example.com', 'notx.com', 'x.company.com']) assert.equal(ruleFor(host), null, host);
 });

@@ -50,6 +50,21 @@ const X_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><titl
   </main>
 </body></html>`;
 
+// Shaped like a long-form X Article: the title and body carry part markers, not lang.
+const X_ARTICLE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>X</title></head><body>
+  <main><article id="article">
+    <div><span>Addy Osmani</span> <span>@addyosmani</span></div>
+    <h1 data-article-part="title" dir="auto">Your ambition is the bottleneck.</h1>
+    <div><span>16 min read</span></div>
+    <div data-article-part="body"><div class="x-article-body"><div data-article-body-html="">
+      <p id="a1" style="white-space: pre-wrap"><span>The more ambitious version of your goals is </span><b><strong>closer than you think</strong></b><span>.</span></p>
+      <h2 id="a2">The engine and the motor</h2>
+      <p id="a3" style="white-space: pre-wrap"><span>Factories swapped steam engines for electric motors.</span></p>
+    </div></div></div>
+    <div><span>22</span> <span>Reply</span></div>
+  </article></main>
+</body></html>`;
+
 const framesPage = (otherOrigin) => `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body>
   <h1 id="title">Frames around the world</h1>
   <iframe id="same" src="/inner?n=same"></iframe>
@@ -122,6 +137,7 @@ async function startMock(tls) {
     if (url.pathname === '/lines') return res.writeHead(200, { 'content-type': 'text/html' }).end(LINES_PAGE);
     if (url.pathname === '/shadow') return res.writeHead(200, { 'content-type': 'text/html' }).end(SHADOW_PAGE);
     if (url.pathname === '/x') return res.writeHead(200, { 'content-type': 'text/html' }).end(X_PAGE);
+    if (url.pathname === '/x-article') return res.writeHead(200, { 'content-type': 'text/html' }).end(X_ARTICLE);
     if (url.pathname === '/watch') return res.writeHead(200, { 'content-type': 'text/html' }).end(PLAYER);
     if (url.pathname === '/api/timedtext') {
       return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(CAPTIONS));
@@ -537,6 +553,22 @@ try {
       'later post',
     );
     assert.equal(await x.evaluate(() => document.querySelectorAll('font[data-il]').length), 3);
+    await ext.toggle('x.com');
+  });
+
+  await step('an X Article translates its title and every paragraph, not the byline', async () => {
+    const before = mock.requests.length;
+    await x.goto('https://x.com/x-article');
+    await ext.toggle('x.com');
+    await waitFor(async () => (await translationOf(x, '#a3'))[0]?.text.startsWith('[zh-CN]'), 'article body');
+    assert.equal((await translationOf(x, 'h1'))[0]?.text, '[zh-CN] Your ambition is the bottleneck.');
+    assert.equal(
+      (await translationOf(x, '#a1'))[0]?.text,
+      '[zh-CN] The more ambitious version of your goals is closer than you think.',
+    );
+    assert.equal((await translationOf(x, '#a2'))[0]?.text, '[zh-CN] The engine and the motor');
+    const sent = mock.requests.slice(before).flatMap((r) => r.texts);
+    for (const text of ['Addy Osmani', '@addyosmani', '16 min read', 'Reply']) assert.ok(!sent.includes(text), text);
     await ext.toggle('x.com');
   });
 

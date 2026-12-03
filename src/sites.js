@@ -5,7 +5,10 @@ const SITE_RULES = [
     hosts: ['x.com', 'twitter.com'],
     // X marks user-written text with a lang attribute: posts, replies, quotes,
     // bios. Names, handles, counters and the app's own labels have none.
-    include: '[data-testid="tweetText"], [data-testid="UserDescription"], div[lang]',
+    // Long-form Articles carry no lang, only their own part markers.
+    include:
+      '[data-testid="tweetText"], [data-testid="UserDescription"], div[lang], ' +
+      '[data-article-part="title"], [data-article-part="body"]',
     block: true,
   },
 ];
