@@ -50,11 +50,12 @@ const X_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><titl
   </main>
 </body></html>`;
 
-// Shaped like a long-form X Article: the title and body carry part markers, not lang.
+// Shaped like a long-form X Article as X serves it signed out: the title and body
+// carry part markers, not lang.
 const X_ARTICLE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>X</title></head><body>
   <main><article id="article">
     <div><span>Addy Osmani</span> <span>@addyosmani</span></div>
-    <h1 data-article-part="title" dir="auto">Your ambition is the bottleneck.</h1>
+    <h1 id="title" data-article-part="title" dir="auto">Your ambition is the bottleneck.</h1>
     <div><span>16 min read</span></div>
     <div data-article-part="body"><div class="x-article-body"><div data-article-body-html="">
       <p id="a1" style="white-space: pre-wrap"><span>The more ambitious version of your goals is </span><b><strong>closer than you think</strong></b><span>.</span></p>
@@ -63,6 +64,27 @@ const X_ARTICLE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><t
     </div></div></div>
     <div><span>22</span> <span>Reply</span></div>
   </article></main>
+</body></html>`;
+
+// The same Article signed in: test ids, and a read-only Draft.js editor for the body.
+const X_ARTICLE_APP = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>X</title></head><body>
+  <main><div data-testid="cellInnerDiv"><article role="article" data-testid="tweet">
+    <div data-testid="User-Name"><span>Addy Osmani</span> <span>@addyosmani</span></div>
+    <article role="article" data-testid="twitterArticleReadView">
+      <div><div><div id="title" dir="auto" data-testid="twitter-article-title"><span>Your ambition is the bottleneck.</span></div></div></div>
+      <div><span>16 min read</span></div>
+      <div data-testid="twitterArticleRichTextView"><div><div>
+        <div contenteditable="false" data-testid="longformRichTextComponent"><div data-contents="true">
+          <div data-block="true" data-offset-key="a-0-0"><div id="a1" data-offset-key="a-0-0" style="white-space: pre-wrap">
+            <span data-offset-key="a-0-0"><span data-text="true">The more ambitious version of your goals is </span></span><span data-offset-key="a-0-1" style="font-weight: bold"><span data-text="true">closer than you think</span></span><span data-offset-key="a-0-2"><span data-text="true">.</span></span>
+          </div></div>
+          <h2 data-block="true" data-offset-key="b-0-0"><div id="a2" data-offset-key="b-0-0"><span data-offset-key="b-0-0"><span data-text="true">The engine and the motor</span></span></div></h2>
+          <div data-block="true" data-offset-key="c-0-0"><div id="a3" data-offset-key="c-0-0" style="white-space: pre-wrap"><span data-offset-key="c-0-0"><span data-text="true">Factories swapped steam engines for electric motors.</span></span></div></div>
+        </div></div>
+      </div></div></div>
+    </article>
+    <div><span>22</span> <span>Reply</span></div>
+  </article></div></main>
 </body></html>`;
 
 const framesPage = (otherOrigin) => `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body>
@@ -138,6 +160,7 @@ async function startMock(tls) {
     if (url.pathname === '/shadow') return res.writeHead(200, { 'content-type': 'text/html' }).end(SHADOW_PAGE);
     if (url.pathname === '/x') return res.writeHead(200, { 'content-type': 'text/html' }).end(X_PAGE);
     if (url.pathname === '/x-article') return res.writeHead(200, { 'content-type': 'text/html' }).end(X_ARTICLE);
+    if (url.pathname === '/x-article-app') return res.writeHead(200, { 'content-type': 'text/html' }).end(X_ARTICLE_APP);
     if (url.pathname === '/watch') return res.writeHead(200, { 'content-type': 'text/html' }).end(PLAYER);
     if (url.pathname === '/api/timedtext') {
       return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(CAPTIONS));
@@ -556,19 +579,38 @@ try {
     await ext.toggle('x.com');
   });
 
-  await step('an X Article translates its title and every paragraph, not the byline', async () => {
-    const before = mock.requests.length;
-    await x.goto('https://x.com/x-article');
-    await ext.toggle('x.com');
-    await waitFor(async () => (await translationOf(x, '#a3'))[0]?.text.startsWith('[zh-CN]'), 'article body');
-    assert.equal((await translationOf(x, 'h1'))[0]?.text, '[zh-CN] Your ambition is the bottleneck.');
-    assert.equal(
-      (await translationOf(x, '#a1'))[0]?.text,
-      '[zh-CN] The more ambitious version of your goals is closer than you think.',
-    );
-    assert.equal((await translationOf(x, '#a2'))[0]?.text, '[zh-CN] The engine and the motor');
-    const sent = mock.requests.slice(before).flatMap((r) => r.texts);
-    for (const text of ['Addy Osmani', '@addyosmani', '16 min read', 'Reply']) assert.ok(!sent.includes(text), text);
+  for (const [path, signedIn] of [['/x-article', 'signed out'], ['/x-article-app', 'signed in']]) {
+    await step(`an X Article ${signedIn} translates its title and every paragraph, not the byline`, async () => {
+      const before = mock.requests.length;
+      await x.goto(`https://x.com${path}`);
+      await ext.toggle('x.com');
+      await waitFor(async () => (await translationOf(x, '#a3'))[0]?.text.startsWith('[zh-CN]'), 'article body');
+      assert.equal((await translationOf(x, '#title'))[0]?.text, '[zh-CN] Your ambition is the bottleneck.');
+      assert.equal(
+        (await translationOf(x, '#a1'))[0]?.text,
+        '[zh-CN] The more ambitious version of your goals is closer than you think.',
+      );
+      assert.equal((await translationOf(x, '#a2'))[0]?.text, '[zh-CN] The engine and the motor');
+      const sent = mock.requests.slice(before).flatMap((r) => r.texts);
+      for (const text of ['Addy Osmani', '@addyosmani', '16 min read', 'Reply']) assert.ok(!sent.includes(text), text);
+      await ext.toggle('x.com');
+    });
+  }
+
+  await step('a copy left behind by an extension reload gives way to the new one', async () => {
+    const parts = () =>
+      x.evaluate(() => ({
+        wrappers: document.querySelectorAll('font[data-il]').length,
+        overlays: document.querySelectorAll('[data-il-ui]').length,
+      }));
+    assert.equal((await parts()).overlays, 1, 'the floating button is on the page');
+    // What a newly injected copy announces when it starts.
+    await x.evaluate(() => document.dispatchEvent(new CustomEvent('interline:takeover')));
+    assert.deepEqual(await parts(), { wrappers: 0, overlays: 0 });
+    const state = await ext.toggle('x.com');
+    assert.equal(state?.active, true, 'the tab was injected again');
+    await waitFor(async () => (await translationOf(x, '#a3'))[0]?.text.startsWith('[zh-CN]'), 'translated again');
+    assert.equal((await parts()).overlays, 1, 'one floating button, not two');
     await ext.toggle('x.com');
   });
 

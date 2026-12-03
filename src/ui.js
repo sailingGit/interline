@@ -115,7 +115,14 @@ export class Overlay {
   }
 
   mount() {
-    if (!this.host.isConnected) document.documentElement.append(this.host);
+    if (!this.destroyed && !this.host.isConnected) document.documentElement.append(this.host);
+  }
+
+  // Leaves the page to a newer copy of the extension.
+  destroy() {
+    this.destroyed = true;
+    clearTimeout(this.toastTimer);
+    this.host.remove();
   }
 
   // The button on the right edge that translates the page or shows the original.
@@ -168,7 +175,7 @@ export class Overlay {
 
   onMouseUp(event) {
     // A copy left behind on this page by an older version of the extension.
-    if (!chrome.runtime?.id) return;
+    if (this.destroyed || !chrome.runtime?.id) return;
     if (event.composedPath().includes(this.host)) return;
     if (this.getSettings().selectionMode === 'off') return;
     const selected = selectionInfo();

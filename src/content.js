@@ -5,9 +5,22 @@ import { YouTubeSubtitles } from './youtube.js';
 
 // Errors that every following request would hit too are shown once, not per paragraph.
 const PERSISTENT_ERRORS = new Set(['noKey', 'auth', 'rate', 'network']);
+// Sent through the page's DOM, which every copy of this script shares.
+const TAKEOVER = 'interline:takeover';
+
+// Reloading or updating the extension cuts the copy already running in an open
+// tab off from it, so its chrome.* calls throw from then on.
+const connected = () => {
+  try {
+    return !!chrome.runtime?.id;
+  } catch {
+    return false;
+  }
+};
 
 async function main() {
   let settings = await loadSettings();
+  if (instance.disposed) return () => ({});
   let t = translator(uiLanguage(settings.targetLanguage));
   const getSettings = () => settings;
   let lastToast = null;
@@ -27,8 +40,11 @@ async function main() {
     overlay.updateFab({ visible: isTop && settings.floatingButton, active: page.active, top: settings.fabTop });
   if (isTop) {
     overlay.enableFab(
-      () => chrome.runtime.sendMessage({ type: 'toggleTab' }).catch(() => {}),
-      (top) => chrome.storage.local.set({ fabTop: top }),
+      () => {
+        if (!connected()) return overlay.toast(t('error.reloaded'));
+        chrome.runtime.sendMessage({ type: 'toggleTab' }).catch(() => {});
+      },
+      (top) => connected() && chrome.storage.local.set({ fabTop: top }),
     );
     showFab();
   }
@@ -65,6 +81,13 @@ async function main() {
     if (isTop && ('floatingButton' in changes || 'fabTop' in changes || 'targetLanguage' in changes)) showFab();
   });
 
+  // A newer copy is starting in this frame: give the page back to it.
+  instance.dispose = () => {
+    page.stop();
+    youtube?.destroy();
+    overlay.destroy();
+  };
+
   return (message) => {
     if (message?.type === 'setActive') {
       lastToast = null;
@@ -82,14 +105,34 @@ async function main() {
 function listen(ready) {
   // Registered before settings load, so a message sent right after the script
   // is injected into an already open tab is not lost.
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  const onMessage = (message, _sender, sendResponse) => {
     if (!['setActive', 'state', 'translateSelection'].includes(message?.type)) return false;
     ready.then((handle) => sendResponse(handle(message)));
     return true;
-  });
+  };
+  chrome.runtime.onMessage.addListener(onMessage);
+  return () => {
+    try {
+      chrome.runtime.onMessage.removeListener(onMessage);
+    } catch {}
+  };
 }
 
-if (!window.__interline) {
-  window.__interline = true;
-  listen(main());
+const instance = { connected, disposed: false, dispose: () => {} };
+
+// One copy per frame. A copy that lost its extension gives way to the new one,
+// whether the two share this script's globals or only the page's DOM. Earlier
+// builds left a plain `true` here.
+const previous = window.__interline;
+if (typeof previous?.connected !== 'function' || !previous.connected()) {
+  document.dispatchEvent(new CustomEvent(TAKEOVER));
+  window.__interline = instance;
+  const unlisten = listen(main());
+  const leave = () => {
+    unlisten();
+    instance.disposed = true;
+    instance.dispose();
+    if (window.__interline === instance) window.__interline = null;
+  };
+  document.addEventListener(TAKEOVER, leave, { once: true });
 }

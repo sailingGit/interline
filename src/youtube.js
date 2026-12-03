@@ -48,7 +48,7 @@ export class YouTubeSubtitles {
   }
 
   onMessage(event) {
-    if (event.source !== window || event.data?.source !== 'interline-yt') return;
+    if (this.destroyed || event.source !== window || event.data?.source !== 'interline-yt') return;
     let cues;
     let params;
     try {
@@ -70,6 +70,7 @@ export class YouTubeSubtitles {
   }
 
   onNavigate() {
+    if (this.destroyed) return;
     this.index = -1;
     this.pausedAt = -1;
     this.render();
@@ -133,6 +134,15 @@ export class YouTubeSubtitles {
     this.run();
   }
 
+  destroy() {
+    this.destroyed = true;
+    cancelAnimationFrame(this.frame);
+    this.frame = null;
+    this.tracks.clear();
+    this.box?.remove();
+    document.documentElement.classList.remove('il-yt-on');
+  }
+
   enabled() {
     if (!this.getSettings().youtubeSubtitles || !this.track) return false;
     // Turning CC off in the player turns our subtitles off too.
@@ -141,7 +151,7 @@ export class YouTubeSubtitles {
   }
 
   run() {
-    if (this.frame) return;
+    if (this.frame || this.destroyed) return;
     const tick = () => {
       this.frame = null;
       if (!this.track) {
