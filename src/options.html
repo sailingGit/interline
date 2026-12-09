@@ -29,19 +29,21 @@
       .agent-check { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
       .field { margin-top: 12px; }
       .field-label { font-weight: 600; }
-      .agents { margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-      .agents label.agent { display: grid; grid-template-columns: auto 24px 1fr auto; align-items: center; gap: 10px;
+      .choice-group { margin: 10px 0 4px; font-size: 12px; color: var(--muted); }
+      .choices { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+      .choices label.choice { display: grid; grid-template-columns: auto 24px 1fr auto; align-items: center; gap: 10px;
         margin: 0; padding: 9px 12px; font-weight: 400; cursor: pointer; border-top: 1px solid var(--line); }
-      .agents label.agent:first-child { border-top: 0; }
-      .agents label.agent:has(input:checked) { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-      .agents input { margin: 0; accent-color: var(--accent); }
-      .agents img, .agent-glyph { width: 24px; height: 24px; border-radius: 6px; }
-      .agent-glyph { display: grid; place-items: center; background: var(--fg); color: var(--card);
+      .choices label.choice:first-child { border-top: 0; }
+      .choices label.choice:has(input:checked) { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+      .choices input { margin: 0; accent-color: var(--accent); }
+      .choices img, .choice-glyph { width: 24px; height: 24px; border-radius: 6px; }
+      .choice-glyph { display: grid; place-items: center; background: var(--fg); color: var(--card);
         font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
-      .agent-name { display: block; }
-      .agent-command { display: block; color: var(--muted); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
-      .agent-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
-      .agent-status.ready { color: #1f8f4e; }
+      .choice-name { display: block; }
+      .choice-hint { display: block; color: var(--muted); font-size: 12px; }
+      .choice[data-agent]:not([data-agent="custom"]) .choice-hint { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .choice-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
+      .choice-status.ready { color: #1f8f4e; }
       code.setup { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line);
         font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; user-select: all; overflow-wrap: anywhere; }
     </style>
@@ -68,7 +70,11 @@
 
       <h2 data-i18n="options.engineSection"></h2>
       <section>
-        <label><span data-i18n="engine"></span><select id="engine"></select></label>
+        <div class="field">
+          <input type="hidden" id="engine" />
+          <input type="hidden" id="agentId" />
+          <div id="engineList" role="radiogroup"></div>
+        </div>
         <small data-engine="google" data-i18n="options.googleHelp"></small>
         <label data-engine="openai"><span data-i18n="options.openaiKey"></span>
           <input id="openaiKey" type="password" autocomplete="off" />
@@ -81,11 +87,6 @@
         </label>
         <label data-engine="custom"><span data-i18n="options.customKey"></span><input id="customKey" type="password" autocomplete="off" /></label>
         <label data-engine="custom"><span data-i18n="options.model"></span><input id="customModel" placeholder="deepseek-chat" /></label>
-        <div data-engine="agent" class="field">
-          <span class="field-label" data-i18n="options.agent"></span>
-          <input type="hidden" id="agentId" />
-          <div id="agentList" class="agents" role="radiogroup"></div>
-        </div>
         <label data-engine="agent" id="agentCommandRow"><span data-i18n="options.agentCommand"></span>
           <input id="agentCommand" placeholder="opencode acp" spellcheck="false" />
           <small data-i18n="options.agentCommandHelp"></small>

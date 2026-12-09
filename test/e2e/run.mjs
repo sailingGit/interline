@@ -714,7 +714,7 @@ try {
       const ui = await ext.context.newPage();
       ui.on('pageerror', (err) => errors.push(`${name}: ${err.message}`));
       await ui.goto(`chrome-extension://${ext.extensionId}/${name}.html`);
-      await waitFor(() => ui.locator('#engine option').count(), `${name} engines`);
+      await waitFor(() => ui.locator(name === 'popup' ? '#engine option' : '.choice').count(), `${name} engines`);
       assert.equal(await ui.locator('#targetLanguage').inputValue(), 'zh-CN');
       await ui.close();
     }
@@ -738,9 +738,20 @@ try {
     await waitFor(async () => (await settings.locator('#engine').inputValue()) === 'agent', 'agent engine selected');
     assert.equal(await settings.locator('#agentCommandRow').isVisible(), true);
     await settings.locator('#checkAgent').click();
-    assert.equal(await settings.locator('.agent img').count(), 3, 'a logo per agent');
-    assert.equal(await settings.locator('.agent[data-agent="custom"] input').isChecked(), true);
-    await waitFor(async () => (await settings.locator('.agent-status:not(:empty)').count()) === 3, 'agent status');
+    assert.equal(await settings.locator('.choice[data-agent] img').count(), 3, 'a logo per agent');
+    assert.equal(await settings.locator('.choice[data-choice="agent:custom"] input').isChecked(), true);
+    await waitFor(async () => (await settings.locator('.choice[data-agent] .choice-status:not(:empty)').count()) === 3, 'agent status');
+    // Picking a vendor in the popup sets the engine and the agent together.
+    const popup = await ext.context.newPage();
+    await popup.goto(`chrome-extension://${ext.extensionId}/popup.html`);
+    await waitFor(async () => (await popup.locator('#engine').inputValue()) === 'agent:custom', 'popup shows the agent');
+    assert.deepEqual(await popup.locator('#engine optgroup').evaluateAll((groups) => groups.map((g) => g.children.length)), [3, 4]);
+    await popup.locator('#engine').selectOption('agent:codex');
+    await waitFor(
+      async () => JSON.stringify(await ext.worker.evaluate(() => chrome.storage.local.get(['engine', 'agentId']))) === '{"agentId":"codex","engine":"agent"}',
+      'popup picked codex',
+    );
+    await popup.close();
     assert.match(await settings.locator('#agentState').textContent(), /\d+\.\d+\.\d+/);
     await settings.close();
     } finally {

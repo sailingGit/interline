@@ -1,9 +1,9 @@
-import { AGENTS, parseCommandLine } from './agents.js';
+import { parseCommandLine } from './agents.js';
+import { CHOICE_GROUPS, ENGINE_CHOICES, choiceHint, choiceId, choiceName } from './choices.js';
 import { DISPLAY_STYLES, LANGUAGES, loadSettings, translator, uiLanguage } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const TEXT_FIELDS = ['targetLanguage', 'displayStyle', 'selectionMode', 'engine', 'openaiKey', 'openaiModel', 'customBaseUrl', 'customKey', 'customModel', 'agentId', 'agentCommand'];
-const ENGINES = ['google', 'openai', 'custom', 'agent'];
 const CHECKS = ['youtubeSubtitles', 'autoPause', 'floatingButton'];
 let t = translator('en');
 
@@ -19,42 +19,42 @@ function localize() {
   const style = $('displayStyle').value;
   $('displayStyle').replaceChildren(...DISPLAY_STYLES.map((s) => new Option(t(`style.${s}`), s)));
   $('displayStyle').value = style || 'faded';
-  const engine = $('engine').value;
-  $('engine').replaceChildren(...ENGINES.map((e) => new Option(t(`engine.${e}`), e)));
-  $('engine').value = engine || 'google';
-  renderAgents();
+  renderEngines();
   $('agentState').textContent = '';
   $('saved').textContent = '';
 }
 
-// One row per agent: its logo, name, command, and after a check whether it is installed.
-function renderAgents() {
-  const rows = [...Object.entries(AGENTS), ['custom', { name: t('agent.custom'), label: t('agent.customHint') }]];
-  $('agentList').replaceChildren(
-    ...rows.map(([id, agent]) => {
-      const row = document.createElement('label');
-      row.className = 'agent';
-      row.dataset.agent = id;
-      const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'agent', value: id });
-      radio.checked = id === ($('agentId').value || 'kimi');
-      radio.addEventListener('change', () => {
-        $('agentId').value = id;
-        showEngineFields();
-      });
-      let logo;
-      if (id === 'custom') {
-        logo = Object.assign(document.createElement('span'), { className: 'agent-glyph', textContent: '>_' });
-      } else {
-        logo = Object.assign(document.createElement('img'), { src: `icons/agents/${id}.png`, alt: '' });
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+
+// Every engine is picked by vendor, in two groups: online services, then the
+// agents on this computer. Agent rows show after a check whether they are installed.
+function renderEngines() {
+  const current = choiceId({ engine: $('engine').value || 'google', agentId: $('agentId').value || 'kimi' });
+  $('engineList').replaceChildren(
+    ...CHOICE_GROUPS.flatMap((group) => {
+      const box = el('div', { className: 'choices' });
+      for (const choice of ENGINE_CHOICES.filter((c) => c.group === group)) {
+        const row = el('label', { className: 'choice' });
+        row.dataset.choice = choice.id;
+        if (choice.engine === 'agent') row.dataset.agent = choice.agentId;
+        const radio = el('input', { type: 'radio', name: 'engineChoice', value: choice.id, checked: choice.id === current });
+        radio.addEventListener('change', () => {
+          $('engine').value = choice.engine;
+          if (choice.agentId) $('agentId').value = choice.agentId;
+          showEngineFields();
+        });
+        const logo = choice.icon
+          ? el('img', { src: `icons/agents/${choice.icon}.png`, alt: '' })
+          : el('span', { className: 'choice-glyph', textContent: choice.glyph });
+        const text = el('span');
+        text.append(
+          el('span', { className: 'choice-name', textContent: choiceName(choice, t) }),
+          el('span', { className: 'choice-hint', textContent: choiceHint(choice, t) }),
+        );
+        row.append(radio, logo, text, el('span', { className: 'choice-status' }));
+        box.append(row);
       }
-      const text = document.createElement('span');
-      text.append(
-        Object.assign(document.createElement('span'), { className: 'agent-name', textContent: agent.name }),
-        Object.assign(document.createElement('span'), { className: 'agent-command', textContent: agent.label }),
-      );
-      const status = Object.assign(document.createElement('span'), { className: 'agent-status' });
-      row.append(radio, logo, text, status);
-      return row;
+      return [el('div', { className: 'choice-group', textContent: t(`group.${group}`) }), box];
     }),
   );
 }
@@ -67,7 +67,7 @@ function showEngineFields() {
 // Asks the bridge which agents it can start, or shows how to install it.
 async function checkAgents() {
   $('agentState').textContent = t('options.checking');
-  for (const status of document.querySelectorAll('.agent-status')) status.textContent = '';
+  for (const status of document.querySelectorAll('.choice-status')) status.textContent = '';
   $('agentSetup').hidden = true;
   const reply = await chrome.runtime.sendMessage({ type: 'agentStatus' }).catch((err) => ({ error: 'bridge', detail: err.message }));
   if (!reply || reply.error) {
@@ -79,9 +79,9 @@ async function checkAgents() {
   }
   $('agentState').textContent = t('options.bridgeOk', { version: reply.version });
   for (const [id, agent] of Object.entries(reply.agents)) {
-    const status = document.querySelector(`.agent[data-agent="${id}"] .agent-status`);
+    const status = document.querySelector(`.choice[data-agent="${id}"] .choice-status`);
     if (!status) continue;
-    status.className = `agent-status ${agent.available ? 'ready' : 'missing'}`;
+    status.className = `choice-status ${agent.available ? 'ready' : 'missing'}`;
     status.textContent = t(agent.available ? 'options.agentReady' : 'options.agentNotFound');
     status.title = agent.command;
   }
@@ -102,7 +102,6 @@ async function customSetupError() {
 }
 
 $('targetLanguage').addEventListener('change', localize);
-$('engine').addEventListener('change', showEngineFields);
 $('checkAgent').addEventListener('click', checkAgents);
 
 loadSettings().then((settings) => {
@@ -112,7 +111,7 @@ loadSettings().then((settings) => {
   }
   localize();
   for (const field of later) $(field).value = settings[field];
-  renderAgents();
+  renderEngines();
   for (const field of CHECKS) $(field).checked = settings[field];
   $('alwaysSites').value = settings.alwaysSites.join('\n');
   showEngineFields();

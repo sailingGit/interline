@@ -1,8 +1,8 @@
 import { DISPLAY_STYLES, LANGUAGES, loadSettings, translator, uiLanguage } from './i18n.js';
+import { CHOICE_GROUPS, ENGINE_CHOICES, choiceById, choiceId, choiceName, choiceSettings } from './choices.js';
 import { tabState, toggleTab } from './tabs.js';
 
 const $ = (id) => document.getElementById(id);
-const ENGINES = ['google', 'openai', 'custom', 'agent'];
 
 function needsSetup(settings) {
   if (settings.engine === 'openai') return !settings.openaiKey;
@@ -26,7 +26,16 @@ async function render() {
     select.value = value;
   };
   fill($('targetLanguage'), Object.entries(LANGUAGES).map(([code, { label }]) => [code, label]), settings.targetLanguage);
-  fill($('engine'), ENGINES.map((engine) => [engine, t(`engine.${engine}`)]), settings.engine);
+  // Grouped by vendor: online services, then the agents on this computer.
+  $('engine').replaceChildren(
+    ...CHOICE_GROUPS.map((group) => {
+      const options = document.createElement('optgroup');
+      options.label = t(`group.${group}`);
+      options.append(...ENGINE_CHOICES.filter((c) => c.group === group).map((c) => new Option(choiceName(c, t), c.id)));
+      return options;
+    }),
+  );
+  $('engine').value = choiceId(settings);
   fill($('displayStyle'), DISPLAY_STYLES.map((style) => [style, t(`style.${style}`)]), settings.displayStyle);
   $('youtubeSubtitles').checked = settings.youtubeSubtitles;
   $('autoPause').checked = settings.autoPause;
@@ -64,7 +73,12 @@ async function main() {
     current = await render();
   });
 
-  for (const id of ['targetLanguage', 'engine', 'displayStyle']) {
+  $('engine').addEventListener('change', async () => {
+    await chrome.storage.local.set(choiceSettings(choiceById($('engine').value)));
+    current = await render();
+  });
+
+  for (const id of ['targetLanguage', 'displayStyle']) {
     $(id).addEventListener('change', async () => {
       await chrome.storage.local.set({ [id]: $(id).value });
       current = await render();
