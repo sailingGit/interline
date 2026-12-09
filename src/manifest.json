@@ -15,7 +15,8 @@
     "storage",
     "contextMenus",
     "scripting",
-    "activeTab"
+    "activeTab",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://translate.googleapis.com/*",

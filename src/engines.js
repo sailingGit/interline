@@ -107,13 +107,25 @@ export function chatProvider(settings) {
   };
 }
 
-function parseTranslations(content, count) {
-  let parsed;
-  try {
-    parsed = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, ''));
-  } catch {
-    throw new EngineError('format');
+// Agents tend to wrap the JSON in a sentence or a code fence, so the object or
+// array is also looked for inside the reply.
+function parseJson(content) {
+  const candidates = [content.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')];
+  for (const [open, close] of [['{', '}'], ['[', ']']]) {
+    const start = content.indexOf(open);
+    const end = content.lastIndexOf(close);
+    if (start !== -1 && end > start) candidates.push(content.slice(start, end + 1));
   }
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {}
+  }
+  throw new EngineError('format');
+}
+
+export function parseTranslations(content, count) {
+  const parsed = parseJson(content);
   const list = Array.isArray(parsed) ? parsed : parsed?.translations;
   if (!Array.isArray(list) || list.length !== count) throw new EngineError('format');
   return list.map((item) => (typeof item === 'string' && item.trim() ? item.trim() : null));
@@ -156,9 +168,46 @@ async function chat(texts, target, purpose, provider, fetchImpl) {
   return results.flat();
 }
 
+// A local coding agent reached through the bridge. It gets the same
+// instructions as a chat model, in one prompt, with the strings marked as data.
+export function agentPrompt(target, purpose, strings) {
+  return `${systemPrompt(target, purpose)}
+
+The JSON array of strings follows, inside the strings tag. Answer from the text alone: do not use any tools, files or commands. Reply with only the JSON object.
+
+<strings>
+${JSON.stringify(strings)}
+</strings>`;
+}
+
+async function agent(texts, target, purpose, settings, bridge) {
+  if (!bridge) throw new EngineError('bridge');
+  // Agents answer slowly; smaller batches show the first translations sooner.
+  const groups = batches(texts, { maxItems: 25, maxChars: 2500 });
+  const results = await mapLimit(groups, 2, async (group) => {
+    const strings = group.map((index) => texts[index]);
+    const translateGroup = async () => {
+      const text = await bridge.prompt({
+        agent: settings.agentId,
+        command: settings.agentCommand,
+        text: agentPrompt(target, purpose, strings),
+      });
+      return parseTranslations(text, strings.length);
+    };
+    try {
+      return await translateGroup();
+    } catch (err) {
+      if (err.code !== 'format') throw err;
+      return translateGroup();
+    }
+  });
+  return results.flat();
+}
+
 // Returns one translation per text, or null where the text needs none.
-export async function translate(texts, target, purpose, settings, fetchImpl = fetch) {
+export async function translate(texts, target, purpose, settings, fetchImpl = fetch, bridge = null) {
   if (!texts.length) return [];
+  if (settings.engine === 'agent') return agent(texts, target, purpose, settings, bridge);
   if (settings.engine === 'openai' || settings.engine === 'custom') {
     return chat(texts, target, purpose, chatProvider(settings), fetchImpl);
   }

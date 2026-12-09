@@ -2,7 +2,7 @@ import { DISPLAY_STYLES, LANGUAGES, loadSettings, translator, uiLanguage } from 
 import { tabState, toggleTab } from './tabs.js';
 
 const $ = (id) => document.getElementById(id);
-const ENGINES = ['google', 'openai', 'custom'];
+const ENGINES = ['google', 'openai', 'custom', 'agent'];
 
 function needsSetup(settings) {
   if (settings.engine === 'openai') return !settings.openaiKey;

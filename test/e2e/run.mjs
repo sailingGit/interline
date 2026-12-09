@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const ARTICLE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Article</title></head>
@@ -217,6 +218,10 @@ async function launch(root, securePort) {
   const extensionId = [...createHash('sha256').update(extension).digest('hex').slice(0, 32)]
     .map((c) => String.fromCharCode(97 + parseInt(c, 16)))
     .join('');
+  // Chrome looks for user-level native hosts inside the profile folder.
+  execFileSync(process.execPath, [
+    'bridge/install.mjs', '--browser-dir', join(root, 'profile'), '--id', extensionId, '--launcher', join(root, 'interline-bridge'),
+  ], { stdio: 'ignore' });
   const context = await chromium.launchPersistentContext(join(root, 'profile'), {
     channel: 'chromium',
     executablePath: process.env.CHROMIUM_PATH,
@@ -712,6 +717,35 @@ try {
       await waitFor(() => ui.locator('#engine option').count(), `${name} engines`);
       assert.equal(await ui.locator('#targetLanguage').inputValue(), 'zh-CN');
       await ui.close();
+    }
+  });
+
+  await step('a local ACP agent translates through the native bridge', async () => {
+    const mockAgent = fileURLToPath(new URL('../fixtures/mock-agent.mjs', import.meta.url));
+    await ext.worker.evaluate(
+      (command) => chrome.storage.local.set({ engine: 'agent', agentId: 'custom', agentCommand: command }),
+      `"${process.execPath}" "${mockAgent}"`,
+    );
+    const page = await ext.context.newPage();
+    page.on('pageerror', (err) => errors.push(err.message));
+    try {
+    await page.goto(`${mock.origin}/article?agent`);
+    await ext.toggle('article?agent');
+    await waitFor(async () => (await translationOf(page, '#title'))[0]?.text === '[agent] The quiet art of slow reading', 'agent title');
+
+    const settings = await ext.context.newPage();
+    await settings.goto(`chrome-extension://${ext.extensionId}/options.html`);
+    await waitFor(async () => (await settings.locator('#engine').inputValue()) === 'agent', 'agent engine selected');
+    assert.equal(await settings.locator('#agentCommandRow').isVisible(), true);
+    await settings.locator('#checkAgent').click();
+    assert.equal(await settings.locator('.agent img').count(), 3, 'a logo per agent');
+    assert.equal(await settings.locator('.agent[data-agent="custom"] input').isChecked(), true);
+    await waitFor(async () => (await settings.locator('.agent-status:not(:empty)').count()) === 3, 'agent status');
+    assert.match(await settings.locator('#agentState').textContent(), /\d+\.\d+\.\d+/);
+    await settings.close();
+    } finally {
+      await ext.worker.evaluate(() => chrome.storage.local.set({ engine: 'google' }));
+      await page.close();
     }
   });
 

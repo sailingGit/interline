@@ -1,9 +1,11 @@
+import { Bridge } from './bridge.js';
 import { EngineError, translate } from './engines.js';
 import { loadSettings } from './i18n.js';
 import { setActive, tabActive, toggleTab } from './tabs.js';
 
 const CACHE_LIMIT = 5000;
 const cache = new Map();
+const bridge = new Bridge();
 let settingsPromise = null;
 
 function settings() {
@@ -16,7 +18,12 @@ chrome.storage.onChanged.addListener((_, area) => {
 });
 
 function cacheKey(s, target, purpose, text) {
-  const model = s.engine === 'custom' ? `${s.customBaseUrl}|${s.customModel}` : s.engine === 'openai' ? s.openaiModel : '';
+  const models = {
+    custom: `${s.customBaseUrl}|${s.customModel}`,
+    openai: s.openaiModel,
+    agent: s.agentId === 'custom' ? `custom|${s.agentCommand}` : s.agentId,
+  };
+  const model = models[s.engine] ?? '';
   return `${s.engine}|${model}|${target}|${purpose}|${text}`;
 }
 
@@ -33,7 +40,7 @@ async function translateTexts(texts, purpose) {
   const keys = texts.map((text) => cacheKey(s, target, purpose, text));
   const missing = [...new Set(texts.filter((_, i) => !cache.has(keys[i])))];
   if (missing.length) {
-    const translations = await translate(missing, target, purpose, s);
+    const translations = await translate(missing, target, purpose, s, fetch, bridge);
     missing.forEach((text, i) => remember(cacheKey(s, target, purpose, text), translations[i]));
   }
   return keys.map((key) => cache.get(key) ?? null);
@@ -62,6 +69,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === 'startTab' && sender.tab) {
     setActive(sender.tab.id, true).then(() => sendResponse({}));
+    return true;
+  }
+  // Only the extension's own pages ask which agents the bridge can start.
+  if (message?.type === 'agentStatus' && sender.url?.startsWith(chrome.runtime.getURL(''))) {
+    bridge
+      .hello()
+      .then((reply) => sendResponse(reply))
+      .catch((err) => sendResponse({ error: err.code ?? 'bridge', detail: err.message }));
     return true;
   }
   if (message?.type !== 'translate') return false;

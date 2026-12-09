@@ -4,7 +4,7 @@ import { Overlay } from './ui.js';
 import { YouTubeSubtitles } from './youtube.js';
 
 // Errors that every following request would hit too are shown once, not per paragraph.
-const PERSISTENT_ERRORS = new Set(['noKey', 'auth', 'rate', 'network']);
+const PERSISTENT_ERRORS = new Set(['noKey', 'auth', 'rate', 'network', 'bridge', 'agentMissing', 'agentAuth', 'agentEmpty']);
 // Sent through the page's DOM, which every copy of this script shares.
 const TAKEOVER = 'interline:takeover';
 

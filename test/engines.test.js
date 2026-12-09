@@ -103,3 +103,42 @@ test('custom endpoints use their own URL, model and json_object', async () => {
   assert.deepEqual(body.response_format, { type: 'json_object' });
   assert.equal(body.reasoning_effort, undefined);
 });
+
+// Stands in for the service worker's Bridge: answers like a chatty agent.
+function fakeBridge(reply) {
+  const prompts = [];
+  return {
+    prompts,
+    async prompt(request) {
+      prompts.push(request);
+      const strings = JSON.parse(/<strings>\s*([\s\S]*?)\s*<\/strings>/.exec(request.text)[1]);
+      return reply(strings, prompts.length);
+    },
+  };
+}
+
+test('agents get the strings as marked data and may wrap the JSON in prose', async () => {
+  const bridge = fakeBridge((strings) => `Sure!\n\`\`\`json\n${JSON.stringify({ translations: strings.map((s) => `zh:${s}`) })}\n\`\`\`\nDone.`);
+  const settings = { ...DEFAULTS, engine: 'agent', agentId: 'codex' };
+  const result = await translate(['Hello', 'World'], 'zh-CN', 'page', settings, undefined, bridge);
+  assert.deepEqual(result, ['zh:Hello', 'zh:World']);
+  const [request] = bridge.prompts;
+  assert.equal(request.agent, 'codex');
+  assert.match(request.text, /into Simplified Chinese/);
+  assert.match(request.text, /do not use any tools/);
+  assert.match(request.text, /<strings>\n\["Hello","World"\]\n<\/strings>$/);
+});
+
+test('agent batches are small, and a wrong line count is retried once', async () => {
+  const texts = Array.from({ length: 30 }, (_, i) => `line ${i}`);
+  const bridge = fakeBridge((strings, call) =>
+    JSON.stringify({ translations: call === 1 ? strings.slice(1) : strings.map((s) => s.toUpperCase()) }),
+  );
+  const result = await translate(texts, 'fr', 'page', { ...DEFAULTS, engine: 'agent' }, undefined, bridge);
+  assert.deepEqual(result, texts.map((text) => text.toUpperCase()));
+  assert.equal(bridge.prompts.length, 3);
+});
+
+test('without a bridge the agent engine reports it', async () => {
+  await assert.rejects(translate(['Hi'], 'fr', 'page', { ...DEFAULTS, engine: 'agent' }), { code: 'bridge' });
+});
